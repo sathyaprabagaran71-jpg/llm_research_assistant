@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LLM Research Assistant · Ollama</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+<div id="app">
+
+  <!-- ── HEADER ───────────────────────────────────────────────── -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">🧠</div>
+      <div class="logo-text font-syne">LLM <span>Research</span> Assistant</div>
+    </div>
+    <div class="header-right">
+      <select id="model-select" title="Active Ollama model">
+        <option value="llama3">llama3</option>
+        <option value="mistral">mistral</option>
+        <option value="phi3">phi3</option>
+        <option value="gemma2">gemma2</option>
+        <option value="codellama">codellama</option>
+      </select>
+      <button class="btn btn-secondary" onclick="exportMarkdown()" style="font-size:.68rem;padding:.28rem .7rem;">↓ MD</button>
+      <div id="status-pill">
+        <div class="dot" id="status-dot"></div>
+        <span id="status-text">checking…</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ── TABS ─────────────────────────────────────────────────── -->
+  <div class="tabs-bar">
+    <button class="tab active" onclick="switchTab('qa',this)">📋 Interview Q&amp;A</button>
+    <button class="tab" onclick="switchTab('analyse',this)">🔍 Anomaly Detection</button>
+    <button class="tab" onclick="switchTab('arch',this)">🏗 Architecture</button>
+  </div>
+
+  <!-- ── TAB: Q&A + Chat ──────────────────────────────────────── -->
+  <div id="tab-qa" class="tab-content active">
+    <div class="layout">
+
+      <!-- Left: Q&A cards -->
+      <div class="qa-panel">
+        <div class="stats-bar">
+          <div class="stat"><div class="stat-value">{{ qa_data|length }}</div><div class="stat-label">Questions</div></div>
+          <div class="stat"><div class="stat-value" style="color:var(--accent2);">6</div><div class="stat-label">Topics</div></div>
+          <div class="stat"><div class="stat-value" style="color:var(--accent3);">Local</div><div class="stat-label">LLM</div></div>
+        </div>
+
+        <div class="section-title">Interview Q&amp;A <span id="card-counter" style="color:var(--accent);font-family:'Syne',sans-serif;font-size:.75rem;font-weight:700;">{{ qa_data|length }} questions</span></div>
+
+        <div class="search-wrap">
+          <span class="search-icon">⌕</span>
+          <input id="search-input" type="text" placeholder="Search questions…" autocomplete="off" />
+        </div>
+
+        {% for qa in qa_data %}
+        <div class="qa-card" id="card-{{ qa.id }}">
+          <div class="qa-header" onclick="toggleCard({{ qa.id }})">
+            <div class="qa-num">Q{{ qa.id }}</div>
+            <div class="qa-q">{{ qa.question }}</div>
+            <div class="qa-chevron">▼</div>
+          </div>
+          <div class="qa-body">
+            <div class="qa-answer">{{ qa.answer }}</div>
+            <div class="qa-tags">{% for tag in qa.tags %}<span class="tag">{{ tag }}</span>{% endfor %}</div>
+            <div class="card-actions">
+              <button class="btn btn-primary" onclick="explainCard({{ qa.id }}, this)">✦ Deepen with Ollama</button>
+              <button class="btn btn-secondary" onclick="askAboutCard({{ qa.id }})">💬 Ask in chat</button>
+            </div>
+            <div class="explain-box" id="explain-{{ qa.id }}"></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <!-- Right: Chat -->
+      <div class="chat-panel">
+        <div class="chat-header">
+          <div class="chat-header-left"><strong>// ollama chat</strong>&nbsp;·&nbsp;multi-turn</div>
+          <button class="btn-clear" onclick="clearChat()">✕ clear</button>
+        </div>
+        <div class="quick-prompts">
+          <button class="qp-btn" onclick="sendQuick('Explain the LangChain pipeline architecture')">LangChain pipeline</button>
+          <button class="qp-btn" onclick="sendQuick('How does Pydantic validation work in this project?')">Pydantic validation</button>
+          <button class="qp-btn" onclick="sendQuick('What anomaly types does the system detect?')">Anomaly types</button>
+          <button class="qp-btn" onclick="sendQuick('How would you scale this to production?')">Scale to prod</button>
+          <button class="qp-btn" onclick="sendQuick('What follow-up questions might an interviewer ask?')">Follow-up Qs</button>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+        <div class="chat-messages" id="chat-messages">
+          <div class="msg assistant">
+            <span class="msg-label">▸ ollama</span>
+            <span>👋 Hi! I'm your local AI assistant running on <strong>Ollama</strong>. Ask me anything about the project — architecture, Pydantic, LangChain, anomaly detection, or interview prep!</span>
+          </div>
+        </div>
+        <div class="input-meta"><span id="token-counter"></span></div>
+        <div class="chat-input-area">
+          <textarea id="chat-input" rows="1" placeholder="Ask about the project…" onkeydown="handleKey(event)"></textarea>
+          <button id="send-btn" onclick="sendMessage()" title="Send (Enter)">
+            <svg viewBox="0 0 24 24"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── TAB: Anomaly Detection ────────────────────────────────── -->
+  <div id="tab-analyse" class="tab-content">
+    <div class="analyse-layout">
+      <div class="analyse-left">
+        <div class="section-title">Anomaly Detection Pipeline</div>
+        <div class="pipeline-flow">
+          <div class="pf-step"><span class="pf-icon">📥</span><span class="pf-label">User Input</span></div>
+          <div class="pf-arrow">→</div>
+          <div class="pf-step"><span class="pf-icon">🌐</span><span class="pf-label">REST API</span></div>
+          <div class="pf-arrow">→</div>
+          <div class="pf-step"><span class="pf-icon">⛓</span><span class="pf-label">LangChain</span></div>
+          <div class="pf-arrow">→</div>
+          <div class="pf-step"><span class="pf-icon">🦙</span><span class="pf-label">Ollama LLM</span></div>
+          <div class="pf-arrow">→</div>
+          <div class="pf-step"><span class="pf-icon">📊</span><span class="pf-label">Pattern Analysis</span></div>
+          <div class="pf-arrow">→</div>
+          <div class="pf-step"><span class="pf-icon">✅</span><span class="pf-label">Pydantic Validation</span></div>
+          <div class="pf-arrow">→</div>
+          <div class="pf-step"><span class="pf-icon">📤</span><span class="pf-label">Output</span></div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Context / Domain</label>
+          <input id="analyse-context" type="text" class="form-input"
+            value="general compliance monitoring"
+            placeholder="e.g. financial reporting, HR communications…" />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Unstructured Text to Analyse</label>
+          <textarea id="analyse-text" class="form-textarea" rows="10"
+            placeholder="Paste any unstructured text here — emails, reports, logs, documents…&#10;&#10;The pipeline will: statistically analyse it, send it through the LangChain prompt template to Ollama, parse the JSON output, and validate it with Pydantic before returning the result."></textarea>
+        </div>
+
+        <div style="display:flex;gap:.7rem;flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="runAnalysis()" id="analyse-btn" style="font-size:.82rem;padding:.5rem 1.2rem;">
+            ▶ Run Detection Pipeline
+          </button>
+          <button class="btn btn-secondary" onclick="loadSample()" style="font-size:.78rem;">Load Sample Text</button>
+          <button class="btn btn-secondary" onclick="clearAnalysis()" style="font-size:.78rem;">Clear</button>
+        </div>
+      </div>
+
+      <div class="analyse-right">
+        <div class="section-title">Detection Result</div>
+        <div id="analyse-result" class="result-placeholder">
+          Run the pipeline to see the anomaly detection result here.<br/><br/>
+          The output is validated by a <strong>Pydantic AnomalyResult</strong> model before being returned.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── TAB: Architecture ─────────────────────────────────────── -->
+  <div id="tab-arch" class="tab-content">
+    <div class="arch-layout">
+      <div class="section-title">System Architecture</div>
+
+      <div class="arch-grid">
+
+        <div class="arch-card">
+          <div class="arch-card-title">🌐 REST API Layer</div>
+          <div class="arch-card-body">
+            Flask routes expose all functionality as REST endpoints.<br/>
+            Every request body is validated with <strong>Pydantic</strong> before processing.
+          </div>
+          <div class="arch-endpoints">
+            <div class="endpoint"><span class="method get">GET</span><span>/api/status</span></div>
+            <div class="endpoint"><span class="method post">POST</span><span>/api/analyse</span></div>
+            <div class="endpoint"><span class="method post">POST</span><span>/api/chat/stream</span></div>
+            <div class="endpoint"><span class="method post">POST</span><span>/api/explain/:id</span></div>
+            <div class="endpoint"><span class="method post">POST</span><span>/api/model</span></div>
+          </div>
+        </div>
+
+        <div class="arch-card">
+          <div class="arch-card-title">⛓ LangChain Pipeline</div>
+          <div class="arch-card-body">
+            <code>PromptTemplate</code> formats input with context.<br/>
+            <code>OllamaLLM</code> wraps the local model.<br/>
+            <code>LLMChain</code> connects template → model → output.<br/>
+            Mirrors the LangChain API pattern exactly.
+          </div>
+          <div class="arch-code">
+chain = LLMChain(
+  llm    = OllamaLLM(model="llama3"),
+  prompt = ANOMALY_PROMPT
+)
+result = chain.run(text=..., context=...)
+          </div>
+        </div>
+
+        <div class="arch-card">
+          <div class="arch-card-title">🦙 Ollama LLM</div>
+          <div class="arch-card-body">
+            Runs <strong>locally</strong> — no cloud, no API key, full privacy.<br/>
+            Supports llama3, mistral, phi3, gemma2, codellama.<br/>
+            Streaming via Ollama <code>/api/chat</code> SSE endpoint.
+          </div>
+          <div class="arch-code">
+POST http://localhost:11434/api/chat
+{
+  "model": "llama3",
+  "messages": [...],
+  "stream": true
+}
+          </div>
+        </div>
+
+        <div class="arch-card">
+          <div class="arch-card-title">✅ Pydantic Validation</div>
+          <div class="arch-card-body">
+            Three models enforce structure at every layer:<br/>
+            <strong>AnalysisRequest</strong> — validates input text.<br/>
+            <strong>AnomalyResult</strong> — validates LLM JSON output.<br/>
+            <strong>ChatMessage</strong> — validates chat requests.
+          </div>
+          <div class="arch-code">
+class AnomalyResult(BaseModel):
+  anomaly_detected: bool
+  severity: Literal["LOW","MEDIUM",
+                    "HIGH","CRITICAL"]
+  confidence_score: float  # 0.0–1.0
+  recommendations: List[str]
+          </div>
+        </div>
+
+        <div class="arch-card">
+          <div class="arch-card-title">📊 Statistical Analysis</div>
+          <div class="arch-card-body">
+            Runs <em>before</em> the LLM call to provide quantitative signals:<br/>
+            word count, sentence variance, repetition score, special character density, unique word ratio.<br/>
+            Results are merged into the final output.
+          </div>
+          <div class="arch-code">
+stats = statistical_analysis(text)
+# → word_count, sentence_variance,
+#    repetition_score, statistical_flags
+          </div>
+        </div>
+
+        <div class="arch-card">
+          <div class="arch-card-title">🔄 Full Pipeline Flow</div>
+          <div class="arch-card-body" style="line-height:2;">
+            <span class="flow-step">📥 User Input</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step">Pydantic request validation</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step">Statistical pre-analysis</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step">LangChain PromptTemplate</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step">OllamaLLM.invoke()</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step">JSON extraction</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step">Pydantic output validation</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step">📤 Enriched JSON response</span>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+</div><!-- /app -->
+
+<div id="toast-container"></div>
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>
